@@ -1,23 +1,40 @@
 use super::*;
 use crate::controls::{Choice, Page};
 
-const PAGES: [(&str, &str); 4] = [
-    ("\u{e72e}", "Diagnostics"),
-    ("\u{e77b}", "My account"),
-    ("\u{e9d5}", "Review"),
-    ("\u{e713}", "Windows Settings"),
+mod overview;
+
+const PAGES: [(Tab, &str, &str); 5] = [
+    (Tab::Overview, "\u{e80f}", "Overview"),
+    (Tab::Diagnostics, "\u{e72e}", "Diagnostics"),
+    (Tab::Account, "\u{e77b}", "My account"),
+    (Tab::Review, "\u{e9d5}", "Review"),
+    (Tab::Guide, "\u{e713}", "Windows Settings"),
 ];
-const DEVICE_PAGES: [(&str, &str); 2] = [PAGES[0], PAGES[2]];
+const DEVICE_PAGES: [(Tab, &str, &str); 2] = [PAGES[1], PAGES[3]];
+
+impl Privacy {
+    fn navigate<const N: usize>(&mut self, ctx: &Context, pages: [(Tab, &str, &str); N]) {
+        let old = pages
+            .iter()
+            .position(|item| item.0 == self.tab.section())
+            .unwrap_or_default();
+        let mut index = old;
+        let items = pages.map(|(_, icon, title)| (icon, title));
+        self.shell
+            .nav(ctx, &mut index, &items, "F5   Refresh settings");
+        if old != index {
+            self.tab = pages[index].0;
+            self.filter.clear();
+            if let Review::Changes(changes) = &mut self.review {
+                changes.changed_only = false;
+            }
+        }
+    }
+}
 
 impl eframe::App for Privacy {
     fn update(&mut self, ctx: &Context, _: &mut eframe::Frame) {
         self.poll();
-        let pages: &[_] = if self.review.device_only() {
-            &DEVICE_PAGES
-        } else {
-            &PAGES
-        };
-        let review = if self.review.device_only() { 1 } else { 2 };
         let (count, confirm) = match &self.review {
             Review::Checklist(checks) => (checks.len(), false),
             Review::Changes(changes) => (changes.edits.len(), changes.confirm),
@@ -32,14 +49,10 @@ impl eframe::App for Privacy {
         {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
         }
-        let old = self.tab;
-        self.shell
-            .nav(ctx, &mut self.tab, pages, "F5   Refresh settings");
-        if old != self.tab {
-            self.filter.clear();
-            if let Review::Changes(changes) = &mut self.review {
-                changes.changed_only = false;
-            }
+        if self.review.device_only() {
+            self.navigate(ctx, DEVICE_PAGES);
+        } else {
+            self.navigate(ctx, PAGES);
         }
         let t = self.shell.t;
         TopBottomPanel::bottom("review")
@@ -71,11 +84,11 @@ impl eframe::App for Privacy {
                         ));
                     }
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if self.tab != review
+                        if self.tab != Tab::Review
                             && count != 0
                             && p::primary(ui, t, &format!("Review ({count})")).clicked()
                         {
-                            self.tab = review;
+                            self.tab = Tab::Review;
                         }
                         if ui.add_enabled(ready, Button::new("Refresh")).clicked() {
                             self.start(ctx, Job::Scan);
@@ -100,26 +113,23 @@ impl eframe::App for Privacy {
                         Err(msg) => ui.colored_label(t.danger, msg),
                     };
                 }
-                if matches!(self.review, Review::Checklist(_)) {
-                    match &s.system {
-                        Ok(sys) if sys.managed => {
-                            ui.colored_label(t.warning, "This PC is managed. Ask your organization about switches that are locked or missing.");
-                        }
-                        Err(error) => {
-                            ui.colored_label(t.warning, format!("Could not verify the Windows edition or management status: {error}"));
-                        }
-                        _ => {}
-                    }
+                if self.tab == Tab::Overview {
+                    self.overview(ui, &s);
+                    return;
                 }
-                if self.tab == 3 {
+                match &s.system {
+                    Ok(sys) if sys.managed && matches!(self.review, Review::Checklist(_)) => {
+                        ui.colored_label(t.warning, "This PC is managed. Ask your organization about switches that are locked or missing.");
+                    }
+                    Err(error) => {
+                        ui.colored_label(t.warning, format!("Read-only. Could not verify the Windows edition or management status: {error}"));
+                        ui.label("Refresh to retry or use Windows Settings.");
+                    }
+                    _ => {}
+                }
+                if self.tab == Tab::Guide {
                     self.guide(ui);
-                } else if matches!(self.review, Review::Changes(_))
-                    && let Err(error) = &s.system
-                {
-                    ui.heading("Settings unavailable");
-                    ui.colored_label(t.warning, error);
-                    ui.label("Editing is paused. Refresh to retry or use Windows Settings.");
-                } else if self.tab == review && let Review::Changes(changes) = &mut self.review {
+                } else if self.tab == Tab::Review && let Review::Changes(changes) = &mut self.review {
                     changes.review(ui, t, &mut self.tab);
                 } else {
                     self.list(ui, &s);
@@ -139,7 +149,7 @@ impl eframe::App for Privacy {
 }
 
 impl Changes {
-    fn review(&mut self, ui: &mut Ui, t: p::Palette, tab: &mut usize) {
+    fn review(&mut self, ui: &mut Ui, t: p::Palette, tab: &mut Tab) {
         p::header(ui, "Review changes", |ui| {
             if !self.edits.is_empty() {
                 if p::primary(ui, t, "Continue").clicked() {
@@ -160,7 +170,7 @@ impl Changes {
                 "Select a setting first. To restore a previous choice, return to its section and turn on My changes.",
             );
             if ui.button("See diagnostics").clicked() {
-                *tab = 0;
+                *tab = Tab::Diagnostics;
             }
             return;
         };
@@ -263,13 +273,22 @@ impl Privacy {
 
     fn list(&mut self, ui: &mut Ui, state: &Snapshot) {
         let t = self.shell.t;
-        let (scope, title) = match self.tab {
-            0 => (Some(Scope::Device), "Windows diagnostics"),
-            1 => (Some(Scope::User), "Account preferences"),
+        let section = self.tab.section();
+        let (scope, title) = match section {
+            Tab::Diagnostics => (Some(Scope::Device), "Windows diagnostics"),
+            Tab::Account => (Some(Scope::User), "Account preferences"),
             _ => (None, "Review checklist"),
         };
         let device = scope == Some(Scope::Device);
         p::header(ui, title, |ui| match &mut self.review {
+            _ if matches!(self.tab, Tab::Inspect(_)) => {
+                if ui.button("Back to overview").clicked() {
+                    self.tab = Tab::Overview;
+                }
+                if ui.button("Show all").clicked() {
+                    self.tab = section;
+                }
+            }
             Review::Checklist(checks) if scope.is_none() && !checks.is_empty() => {
                 if ui.button("Clear list").clicked() {
                     checks.clear();
@@ -301,10 +320,10 @@ impl Privacy {
                     );
                     ui.horizontal(|ui| {
                         if ui.button("See diagnostics").clicked() {
-                            self.tab = 0;
+                            self.tab = Tab::Diagnostics;
                         }
                         if ui.button("See my account").clicked() {
-                            self.tab = 1;
+                            self.tab = Tab::Account;
                         }
                     });
                     return;
@@ -332,6 +351,27 @@ impl Privacy {
                     "Policies can lower this level. Not a measurement of traffic.",
                 ));
             });
+        }
+        if let Tab::Inspect(id) = self.tab {
+            ScrollArea::vertical()
+                .id_salt(("inspect", id))
+                .show(ui, |ui| {
+                    p::panel(ui, t, |ui| self.card(ui, state, id));
+                    if matches!(self.review, Review::Changes(_)) {
+                        let (page, hint) = CONTROLS[id]
+                            .settings
+                            .destination(state.system.as_ref().ok());
+                        p::panel(ui, t, |ui| {
+                            ui.label(hint);
+                            if ui.button(format!("Open {}", page.title())).clicked()
+                                && let Err(e) = page.open(self.hwnd)
+                            {
+                                self.shell.notice(e.to_string());
+                            }
+                        });
+                    }
+                });
+            return;
         }
         if scope.is_some() {
             ui.horizontal(|ui| {
@@ -380,18 +420,18 @@ impl Privacy {
         ui.horizontal_wrapped(|ui| {
             ui.label(p::section(c.title));
             if let Ok(now) = result {
-                p::badge(ui, t, &c.label(now.value));
-                match self.review {
-                    Review::Checklist(_) if now.guarded => {
-                        ui.colored_label(t.warning, "A policy may override this value.");
-                    }
-                    Review::Changes(_) if now.receipt.is_some() => {
-                        ui.label(p::small(t, "Change recorded"));
-                    }
-                    _ => {}
+                let value = state.value_label(id);
+                if now.guarded {
+                    p::badge(ui, t, &format!("Stored: {value}"));
+                    ui.colored_label(t.warning, "A policy may override this value.");
+                } else {
+                    p::badge(ui, t, &value);
+                }
+                if matches!(self.review, Review::Changes(_)) && now.receipt.is_some() {
+                    ui.label(p::small(t, "Change recorded"));
                 }
             }
-            if self.tab == 2 {
+            if self.tab == Tab::Review {
                 ui.label(p::small(
                     t,
                     match c.scope {

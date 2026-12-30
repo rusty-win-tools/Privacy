@@ -1,22 +1,57 @@
-![Rusty Privacy](docs/images/banner.svg)
-
-# Rusty Privacy
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="Rusty Privacy: Choose which optional Windows diagnostic data to share"></p>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Privacy</h1>
+<p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#review-your-settings">Review your settings</a> &middot; <a href="#support-and-build">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Privacy/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Review optional Windows telemetry on a Windows 10 or 11 PC. The **Microsoft
-Store** version opens Windows Settings for changes. The **portable ZIP**
-also offers direct controls. Opening Privacy does not change any settings.
+Store** version opens Windows Settings for changes. The **MSI and portable ZIP**
+also offer direct controls. Opening Privacy does not change any settings.
 The app does not block network endpoints, disable services, remove logs,
 change Defender or Windows Update, or configure other apps.
 
-[Windows releases](https://github.com/rusty-win-tools/Privacy/releases/latest)
+## Windows downloads
+
+Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Privacy/releases/latest/download/Privacy-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Privacy/releases/latest/download/Privacy-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Privacy/releases/latest/download/Privacy-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Privacy/releases/latest/download/Privacy-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Privacy** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Privacy.exe`. No setup is required.
+
+The [latest release](https://github.com/rusty-win-tools/Privacy/releases/latest) includes standalone executables and checksums.
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
 
 ## Review your settings
+
+Start on **Overview**. Compare the stored diagnostic level with the device
+policy, then check personalization and inking and typing samples. Offers
+and the advertising ID are account preferences, not diagnostic levels.
+Sharing samples also requires optional diagnostics. Device policies apply
+across accounts. These are stored readings, not a privacy score or a
+measurement of what was sent.
+
+- **Review first** highlights optional diagnostics and enabled account
+  preferences. **Verify** flags readings to confirm in Windows, including
+  missing preferences, unfamiliar values and possible policy overrides.
+  **All** also shows other readings, including policies that aren't set.
+- Expand **Why this matters** for context. Choose **View** beside a setting
+  to see that exact control, its Windows Settings shortcut and any available
+  actions. This doesn't select a change, request elevation or open Settings.
+  **Show all** returns to the full section; **Back to overview** returns
+  to the dashboard.
+- After a change, press **F5** or choose **Refresh**. **Since opening**
+  compares the latest readings with the first check in this window.
+  **Last check** compares the two most recent checks, including rechecks
+  after portable changes. A return to the opening value clears that item
+  from **Since opening**. Comparisons include availability and policy flags;
+  they don't identify who changed a setting. They stay in memory only.
 
 **Diagnostics** shows the stored diagnostic level and configured policy
 limits, not measured uploads. **No policy** means Windows Settings decides,
 not that collection is off. **My account** shows individual preferences.
-Press **F5** to refresh after using another window. **Ctrl+F** searches
-the current list. **Ctrl+B** toggles the sidebar.
+**Ctrl+F** searches the full list. **Ctrl+B** toggles the sidebar.
 
 The **Windows Settings** guide opens the relevant pages. In **Diagnostics
 & feedback**, switch off **Send optional diagnostic data** to limit reporting.
@@ -104,3 +139,16 @@ Run `.\release.ps1` for the native package in `dist`; use `-Architecture arm64`
 with the matching target and libraries. `cargo test --locked` uses simulated
 settings. `cargo test --locked native_ -- --ignored` additionally checks read-only
 Windows API access and a rolled-back test key, not real privacy changes.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.

@@ -1,5 +1,6 @@
 use super::*;
-use controls::{Choice::*, DIAGNOSTICS, Page};
+use controls::{Choice::*, DIAGNOSTICS, Page, Topic};
+use dashboard::{Mode, Priority};
 use windows_sys::Win32::Foundation::{
     APPMODEL_ERROR_NO_PACKAGE, ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS,
 };
@@ -14,6 +15,158 @@ fn machine(edition: &str) -> System {
 
 fn id(name: &str) -> usize {
     CONTROLS.iter().position(|c| c.name == name).unwrap()
+}
+
+fn snapshot() -> Snapshot {
+    Snapshot {
+        system: Ok(machine("Professional")),
+        reported_level: Ok(Some(1)),
+        readings: vec![Ok(Reading::default()); CONTROLS.len()],
+        outcome: None,
+    }
+}
+
+fn priority(state: &Snapshot, id: usize) -> Priority {
+    state
+        .rows()
+        .into_iter()
+        .find(|row| row.id == id)
+        .unwrap()
+        .priority
+}
+
+#[test]
+fn overview_separates_stored_level_from_policy_and_edition() {
+    let mut state = snapshot();
+    let level = id(DIAGNOSTICS);
+    state.reported_level = Ok(Some(3));
+    assert_eq!(priority(&state, level), Priority::Review);
+    assert_eq!(state.highlight(Scope::Device, Topic::Level), "No policy");
+    state.readings[level].as_mut().unwrap().value = Some(1);
+    assert_eq!(priority(&state, level), Priority::Verify);
+    assert!(state.reading_text(level).contains("Optional"));
+    assert!(state.reading_text(level).contains("Required only"));
+    state.reported_level = Ok(Some(0));
+    state.readings[level].as_mut().unwrap().value = Some(0);
+    assert!(!state.reading_text(level).contains("Off"));
+    state.system = Ok(machine("Enterprise"));
+    assert_eq!(state.diagnostic_level(), "Off");
+    state.system = Err("Cannot verify edition".into());
+    assert_eq!(priority(&state, level), Priority::Verify);
+    assert!(!state.reading_text(level).contains("Off"));
+    for value in [Ok(None), Err("Denied".into()), Ok(Some(37))] {
+        state.reported_level = value;
+        assert_eq!(priority(&state, level), Priority::Verify);
+        assert!(!state.diagnostic_level().contains("Off"));
+    }
+}
+
+#[test]
+fn overview_prioritizes_enabled_preferences_without_claiming_samples_are_sent() {
+    let mut state = snapshot();
+    let offers = id("TailoredExperiencesWithDiagnosticDataEnabled");
+    let samples = CONTROLS
+        .iter()
+        .position(|c| c.topic == Topic::Samples && c.scope == Scope::User)
+        .unwrap();
+    assert_eq!(priority(&state, offers), Priority::Verify);
+    for index in [offers, samples] {
+        state.readings[index].as_mut().unwrap().value = Some(1);
+    }
+    assert_eq!(state.rows()[0].id, offers);
+    assert_eq!(priority(&state, offers), Priority::Review);
+    assert_eq!(priority(&state, samples), Priority::Other);
+    assert_eq!(state.highlight(Scope::User, Topic::Samples), "On");
+    assert_eq!(state.highlight(Scope::Device, Topic::Samples), "No policy");
+    state.reported_level = Ok(Some(3));
+    assert_eq!(priority(&state, samples), Priority::Review);
+    state.readings[id(DIAGNOSTICS)].as_mut().unwrap().value = Some(1);
+    assert_eq!(priority(&state, samples), Priority::Verify);
+    state.readings[offers].as_mut().unwrap().value = Some(0);
+    assert_eq!(priority(&state, offers), Priority::Other);
+    state.readings[offers].as_mut().unwrap().guarded = true;
+    assert_eq!(priority(&state, offers), Priority::Verify);
+    assert!(!state.highlight(Scope::User, Topic::Offers).contains("Off"));
+    state.readings[samples].as_mut().unwrap().value = Some(8);
+    assert_eq!(priority(&state, samples), Priority::Verify);
+    assert_eq!(Tab::Inspect(samples).section(), Tab::Account);
+    assert_eq!(
+        Tab::Inspect(id("AllowLinguisticDataCollection")).section(),
+        Tab::Diagnostics
+    );
+}
+
+#[test]
+fn overview_respects_read_only_and_device_only_boundaries_on_errors() {
+    let flag = Some(OsStr::new("--device-review"));
+    let store = Review::new(Access::SettingsOnly, true, flag);
+    let portable = Review::new(Access::Portable, false, None);
+    let mut state = snapshot();
+    assert_eq!(store.home(), Tab::Overview);
+    assert_eq!(
+        Review::new(Access::Portable, true, flag).home(),
+        Tab::Diagnostics
+    );
+    assert_eq!(state.mode(&store), Mode::SettingsOnly);
+    let dumps = id("LimitDumpCollection");
+    state.readings[dumps] = Err("Unreadable".into());
+    assert_eq!(priority(&state, dumps), Priority::Verify);
+    assert_ne!(state.value_label(dumps), "No policy");
+    state.system.as_mut().unwrap().managed = true;
+    assert_eq!(state.mode(&store), Mode::Managed);
+    assert_eq!(state.mode(&portable), Mode::Managed);
+    state.system = Err("Cannot check management".into());
+    assert_eq!(state.mode(&portable), Mode::Unverified);
+    assert_eq!(state.mode(&store), Mode::Unverified);
+    assert!(matches!(store, Review::Checklist(checks) if checks.is_empty()));
+}
+
+#[test]
+fn comparisons_keep_the_opening_baseline_and_track_reversions_on_refresh() {
+    let mut dashboard = Dashboard::default();
+    let mut second = snapshot();
+    second.reported_level = Ok(Some(3));
+    let ad_id = id("Enabled");
+    second.readings[ad_id].as_mut().unwrap().value = Some(1);
+    dashboard.compare(snapshot(), &second);
+    assert_eq!(dashboard.since_opening.len(), 2);
+    assert_eq!(dashboard.since_opening[0].id, Some(id(DIAGNOSTICS)));
+    assert!(dashboard.since_opening[0].before.contains("Required only"));
+    assert!(dashboard.since_opening[0].now.contains("Optional"));
+    let mut third = snapshot();
+    third.readings[ad_id].as_mut().unwrap().value = Some(1);
+    dashboard.compare(second, &third);
+    assert_eq!(dashboard.since_opening.len(), 1);
+    assert_eq!(dashboard.since_opening[0].id, Some(ad_id));
+    assert_eq!(dashboard.last_check.len(), 1);
+    assert_eq!(dashboard.last_check[0].id, Some(id(DIAGNOSTICS)));
+    dashboard.compare(third, &snapshot());
+    assert!(dashboard.since_opening.is_empty());
+    assert_eq!(dashboard.last_check[0].id, Some(ad_id));
+}
+
+#[test]
+fn comparisons_show_policy_flags_and_availability_not_portable_bookkeeping() {
+    let mut dashboard = Dashboard::default();
+    let offers = id("TailoredExperiencesWithDiagnosticDataEnabled");
+    let mut second = snapshot();
+    second.readings[id("Enabled")].as_mut().unwrap().receipt = Some(0);
+    second.readings[offers].as_mut().unwrap().guarded = true;
+    second.readings[id("LimitDumpCollection")] = Err("Denied".into());
+    second.system.as_mut().unwrap().managed = true;
+    dashboard.compare(snapshot(), &second);
+    assert_eq!(dashboard.last_check.len(), 3);
+    assert_eq!(dashboard.last_check[0].id, None);
+    assert!(dashboard.last_check[1].now.contains("Unavailable"));
+    assert!(dashboard.last_check[2].now.contains("policy may override"));
+    let mut third = snapshot();
+    third.readings[id("LimitDumpCollection")] = Err("Still unreadable".into());
+    dashboard.compare(second, &third);
+    assert_eq!(dashboard.last_check.len(), 2);
+    assert_eq!(dashboard.since_opening.len(), 1);
+    dashboard.compare(third, &snapshot());
+    assert!(dashboard.last_check[0].before.contains("Unavailable"));
+    assert!(dashboard.since_opening.is_empty());
 }
 
 #[test]

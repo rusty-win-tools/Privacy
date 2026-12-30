@@ -62,8 +62,21 @@ impl Settings {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Topic {
+    Level,
+    Logs,
+    Dumps,
+    DeviceName,
+    Samples,
+    Prompts,
+    Offers,
+    AdvertisingId,
+}
+
 pub struct Control {
     pub title: &'static str,
+    pub topic: Topic,
     pub detail: &'static str,
     pub settings: Settings,
     pub action: &'static str,
@@ -79,6 +92,7 @@ pub const DIAGNOSTICS: &str = "AllowTelemetry";
 pub static CONTROLS: &[Control] = &[
     Control {
         title: "Optional diagnostic data",
+        topic: Topic::Level,
         detail: "Limit Windows to required diagnostics. Excludes optional app usage, browsing and enhanced error details. Does not control Edge or other apps' own data.",
         settings: Settings::Feedback(
             "Turn off Send optional diagnostic data in Windows Settings to limit usage and error details. Required data still applies on Home and Pro.",
@@ -93,6 +107,7 @@ pub static CONTROLS: &[Control] = &[
     },
     Control {
         title: "Additional diagnostic logs",
+        topic: Topic::Logs,
         detail: "Prevent Windows from sending additional troubleshooting logs, even when optional diagnostics are enabled. Local logs are not deleted.",
         settings: Settings::Feedback(
             "There is no separate switch for this Windows 11 log upload policy. Review Send optional diagnostic data instead. Local logs are not deleted.",
@@ -107,6 +122,7 @@ pub static CONTROLS: &[Control] = &[
     },
     Control {
         title: "Full crash dumps",
+        topic: Topic::Dumps,
         detail: "Restrict crash reports to kernel mini dumps and user-mode triage dumps. This limits memory content but does not stop all error reports.",
         settings: Settings::Feedback(
             "Crash dumps can include memory contents. There is no separate switch for this Windows 11 dump policy. Check Send optional diagnostic data for related reporting.",
@@ -121,6 +137,7 @@ pub static CONTROLS: &[Control] = &[
     },
     Control {
         title: "Device name in diagnostics",
+        topic: Topic::DeviceName,
         detail: "Exclude this computer's name from Windows diagnostic data. Windows normally excludes it already. Other device identifiers may still be sent.",
         settings: Settings::Feedback(
             "Windows normally excludes the PC name. There is no separate switch for this policy. Review the diagnostic data level; other identifiers may still be sent.",
@@ -135,6 +152,7 @@ pub static CONTROLS: &[Control] = &[
     },
     Control {
         title: "Inking and typing samples",
+        topic: Topic::Samples,
         detail: "Prevent sending writing and typing samples to improve Microsoft's language recognition. Does not turn off your keyboard or pen.",
         settings: Settings::Feedback(
             "There is no all-accounts switch for this policy. Check Improve inking & typing for your account. Sharing samples is separate from your local dictionary.",
@@ -149,6 +167,7 @@ pub static CONTROLS: &[Control] = &[
     },
     Control {
         title: "Feedback requests",
+        topic: Topic::Prompts,
         detail: "Stop Windows asking for feedback. This only affects prompts, not data collection or reports you choose to send.",
         settings: Settings::Feedback(
             "Under Feedback frequency, choose Never if available to stop prompts. This does not turn off diagnostic reporting or set a device policy.",
@@ -163,6 +182,7 @@ pub static CONTROLS: &[Control] = &[
     },
     Control {
         title: "Personalized offers",
+        topic: Topic::Offers,
         detail: "Turn off the account preference to use diagnostic data for tips and recommendations. Also called Tailored experiences. Collection itself is separate.",
         settings: Settings::Offers,
         action: "Turn off",
@@ -178,6 +198,7 @@ pub static CONTROLS: &[Control] = &[
     },
     Control {
         title: "Advertising ID",
+        topic: Topic::AdvertisingId,
         detail: "Turn off the Windows advertising ID for apps in this account. Ads may still appear. Turning it on again may generate a new ID.",
         settings: Settings::General(
             "Look for the advertising ID switch under General or Recommendations & offers. Ads may still appear. Turning it back on may generate a new ID.",
@@ -195,6 +216,7 @@ pub static CONTROLS: &[Control] = &[
     },
     Control {
         title: "Improve inking and typing",
+        topic: Topic::Samples,
         detail: "Opt this account out of sending samples to improve language recognition. Only relevant if optional diagnostics are enabled.",
         settings: Settings::Feedback(
             "Check Improve inking & typing to control sharing samples for language recognition. This option depends on optional diagnostics, not keyboard or pen access.",

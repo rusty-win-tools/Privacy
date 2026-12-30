@@ -1,12 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod controls;
+mod dashboard;
 #[cfg(test)]
 mod tests;
 mod views;
 mod windows;
 
 use controls::{CONTROLS, Edit, Reading, Scope, System};
+use dashboard::Dashboard;
 use pulse_ui::{self as p, eframe, egui::*};
 use std::{collections::BTreeSet, ffi::OsStr, sync::Arc, thread};
 use windows::Access;
@@ -28,17 +30,6 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    fn diagnostic_level(&self) -> &'static str {
-        match self.reported_level {
-            Ok(Some(0)) if self.system.is_err() => "Check Settings",
-            Ok(Some(0)) if self.system.as_ref().is_ok_and(System::allows_off) => "Off",
-            Ok(Some(0 | 1)) => "Required only",
-            Ok(Some(2)) => "Enhanced (legacy)",
-            Ok(Some(3)) => "Optional",
-            _ => "Check Settings",
-        }
-    }
-
     fn collect(job: Job) -> Self {
         let result = match &job {
             Job::Scan => None,
@@ -87,6 +78,32 @@ enum Review {
     Changes(Changes),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Tab {
+    Overview,
+    Diagnostics,
+    Account,
+    Review,
+    Guide,
+    Inspect(usize),
+}
+
+impl Tab {
+    fn controls(scope: Scope) -> Self {
+        match scope {
+            Scope::Device => Self::Diagnostics,
+            Scope::User => Self::Account,
+        }
+    }
+
+    fn section(self) -> Self {
+        match self {
+            Self::Inspect(id) => Self::controls(CONTROLS[id].scope),
+            other => other,
+        }
+    }
+}
+
 impl Review {
     fn new(access: Access, admin: bool, arg: Option<&OsStr>) -> Self {
         match access {
@@ -101,6 +118,14 @@ impl Review {
 
     fn device_only(&self) -> bool {
         matches!(self, Self::Changes(c) if c.device_only)
+    }
+
+    fn home(&self) -> Tab {
+        if self.device_only() {
+            Tab::Diagnostics
+        } else {
+            Tab::Overview
+        }
     }
 
     fn includes(
@@ -138,7 +163,8 @@ struct Privacy {
     shell: p::Shell,
     hwnd: isize,
     review: Review,
-    tab: usize,
+    tab: Tab,
+    dashboard: Dashboard,
     state: Option<Snapshot>,
     worker: Option<Arc<p::Latest<Snapshot>>>,
     filter: String,
@@ -149,8 +175,9 @@ impl Privacy {
         let mut app = Self {
             shell,
             hwnd: p::native::window(cc),
+            tab: review.home(),
             review,
-            tab: 0,
+            dashboard: Dashboard::default(),
             state: None,
             worker: None,
             filter: String::new(),
@@ -183,12 +210,9 @@ impl Privacy {
             self.worker = None;
             if let Review::Changes(changes) = &mut self.review {
                 if matches!(state.outcome, Some(Ok(_))) {
-                    self.tab = usize::from(
-                        changes
-                            .edits
-                            .first()
-                            .is_some_and(|e| CONTROLS[e.id].scope == Scope::User),
-                    );
+                    if let Some(edit) = changes.edits.first() {
+                        self.tab = Tab::controls(CONTROLS[edit.id].scope);
+                    }
                     self.filter.clear();
                     changes.changed_only = false;
                     changes.edits.clear();
@@ -207,6 +231,11 @@ impl Privacy {
                         );
                     }
                 }
+            }
+            if !self.review.device_only()
+                && let Some(previous) = self.state.take()
+            {
+                self.dashboard.compare(previous, &state);
             }
             self.state = Some(state);
         }
