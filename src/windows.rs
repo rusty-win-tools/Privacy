@@ -1,14 +1,17 @@
-use crate::controls::{CONTROLS, Control, DATA, DIAGNOSTICS, Edit, Reading, Scope, System};
+use crate::controls::{CONTROLS, Control, DATA, DIAGNOSTICS, Edit, Page, Reading, Scope, System};
 use anyhow::{Context, Result, ensure};
 use std::{
     io,
     os::windows::ffi::OsStrExt,
     ptr::{null, null_mut},
+    sync::LazyLock,
 };
 use windows_sys::{
     Win32::{
+        Foundation::{APPMODEL_ERROR_NO_PACKAGE, WIN32_ERROR},
         Management::MobileDeviceManagementRegistration::IsDeviceRegisteredWithManagement,
         NetworkManagement::NetManagement::*,
+        Storage::Packaging::Appx::GetCurrentPackageFullName,
         UI::{
             Shell::{IsUserAnAdmin, ShellExecuteW},
             WindowsAndMessaging::SW_SHOWNORMAL,
@@ -23,6 +26,37 @@ use winreg::{
 };
 
 const RECORDS: &str = r"Software\Rusty\Privacy\ChangesV1";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Access {
+    SettingsOnly,
+    Portable,
+}
+
+impl Access {
+    pub fn from_package_status(status: WIN32_ERROR) -> Self {
+        // A package normally reports an insufficient buffer on this size query.
+        // Only an explicit absence of process identity permits direct changes.
+        if status == APPMODEL_ERROR_NO_PACKAGE {
+            Self::Portable
+        } else {
+            Self::SettingsOnly
+        }
+    }
+
+    pub fn require_portable(self) -> Result<()> {
+        ensure!(self == Self::Portable, "Make changes in Windows Settings.");
+        Ok(())
+    }
+}
+
+pub fn access() -> Access {
+    static ACCESS: LazyLock<Access> = LazyLock::new(|| {
+        let mut length = 0;
+        Access::from_package_status(unsafe { GetCurrentPackageFullName(&mut length, null_mut()) })
+    });
+    *ACCESS
+}
 
 fn is_managed() -> Result<bool> {
     let mut registered = 0;
@@ -75,6 +109,7 @@ pub fn admin() -> bool {
 }
 
 pub fn device_window(hwnd: isize) -> Result<()> {
+    access().require_portable()?;
     let exe = std::env::current_exe()?;
     let path: Vec<_> = exe.as_os_str().encode_wide().chain([0]).collect();
     let code = unsafe {
@@ -94,14 +129,6 @@ pub fn device_window(hwnd: isize) -> Result<()> {
     Ok(())
 }
 
-pub enum Page {
-    Feedback,
-    General,
-    Inking,
-    Speech,
-    Activity,
-}
-
 impl Page {
     pub fn open(self, hwnd: isize) -> Result<()> {
         let uri = match self {
@@ -115,7 +142,7 @@ impl Page {
             unsafe { ShellExecuteW(hwnd as _, w!("open"), uri, null(), null(), SW_SHOWNORMAL) };
         ensure!(
             code as isize > 32,
-            "Open Settings > Privacy & security directly on this build."
+            "Open Settings > Privacy & security (Privacy on Windows 10) directly on this build."
         );
         Ok(())
     }
@@ -161,12 +188,17 @@ pub fn read(control: &Control, tx: Option<&Transaction>) -> Result<Reading> {
     };
     Ok(Reading {
         value: dword(tx, control.scope, control.path, control.name)?,
-        receipt: dword(tx, control.scope, RECORDS, control.receipt_name())?,
+        receipt: if access() == Access::Portable {
+            dword(tx, control.scope, RECORDS, control.receipt_name())?
+        } else {
+            None
+        },
         guarded,
     })
 }
 
 fn write(tx: &Transaction, scope: Scope, path: &str, name: &str, value: Option<u32>) -> Result<()> {
+    access().require_portable()?;
     let flags = KEY_QUERY_VALUE | KEY_SET_VALUE | KEY_WOW64_64KEY;
     let (key, _) = root(scope).create_subkey_transacted_with_flags(path, tx, flags)?;
     if let Some(n) = value {
@@ -178,6 +210,7 @@ fn write(tx: &Transaction, scope: Scope, path: &str, name: &str, value: Option<u
 }
 
 pub fn apply(scope: Scope, expected: &System, edits: &[Edit]) -> Result<()> {
+    access().require_portable()?;
     ensure!(!edits.is_empty(), "Select at least one change.");
     ensure!(
         scope == Scope::User || admin(),

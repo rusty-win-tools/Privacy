@@ -1,5 +1,8 @@
 use super::*;
-use controls::{Choice::*, DIAGNOSTICS};
+use controls::{Choice::*, DIAGNOSTICS, Page};
+use windows_sys::Win32::Foundation::{
+    APPMODEL_ERROR_NO_PACKAGE, ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS,
+};
 
 fn machine(edition: &str) -> System {
     System {
@@ -11,6 +14,102 @@ fn machine(edition: &str) -> System {
 
 fn id(name: &str) -> usize {
     CONTROLS.iter().position(|c| c.name == name).unwrap()
+}
+
+#[test]
+fn only_explicit_no_package_allows_direct_controls_and_the_device_window() {
+    let flag = Some(OsStr::new("--device-review"));
+    for status in [
+        ERROR_INSUFFICIENT_BUFFER,
+        ERROR_SUCCESS,
+        ERROR_ACCESS_DENIED,
+    ] {
+        let access = Access::from_package_status(status);
+        assert!(access.require_portable().is_err());
+        let review = Review::new(access, true, flag);
+        assert!(!review.device_only());
+        assert!(matches!(review, Review::Checklist(_)));
+    }
+    let portable = Access::from_package_status(APPMODEL_ERROR_NO_PACKAGE);
+    assert!(portable.require_portable().is_ok());
+    assert!(Review::new(portable, true, flag).device_only());
+    assert!(matches!(
+        Review::new(portable, false, None),
+        Review::Changes(Changes {
+            device_only: false,
+            admin: false,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn checklist_keeps_mixed_scopes_across_refresh_without_using_portable_records() {
+    let diagnostic = id(DIAGNOSTICS);
+    let offers = id("TailoredExperiencesWithDiagnosticDataEnabled");
+    let mut state = Snapshot {
+        system: Ok(machine("Education")),
+        reported_level: Ok(Some(0)),
+        readings: vec![Ok(Reading::default()); CONTROLS.len()],
+        outcome: None,
+    };
+    let review = Review::Checklist([diagnostic, offers].into());
+    let selected = |s: &Snapshot| {
+        let mut filter = p::TextFilter::new("not in the checklist");
+        (0..CONTROLS.len())
+            .filter(|&id| review.includes(id, None, s, &mut filter))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(state.diagnostic_level(), "Off");
+    assert_eq!(selected(&state), [diagnostic, offers]);
+    state.system = Err("Management status unavailable".into());
+    state.readings[diagnostic] = Err("Not readable".into());
+    state.readings[offers] = Ok(Reading {
+        value: Some(1),
+        receipt: Some(0),
+        guarded: true,
+    });
+    assert_eq!(state.diagnostic_level(), "Check Settings");
+    assert_eq!(selected(&state), [diagnostic, offers]);
+    let mut filter = p::TextFilter::new("Tailored experiences");
+    assert!(review.includes(offers, Some(Scope::User), &state, &mut filter));
+    assert!(!review.includes(offers, Some(Scope::Device), &state, &mut filter));
+    let portable = Review::Changes(Changes {
+        changed_only: true,
+        ..Default::default()
+    });
+    let mut all = p::TextFilter::new("");
+    assert!(portable.includes(offers, Some(Scope::User), &state, &mut all));
+    assert!(!portable.includes(id("Enabled"), Some(Scope::User), &state, &mut all));
+    assert!(review.includes(id("Enabled"), Some(Scope::User), &state, &mut all));
+}
+
+#[test]
+fn settings_routes_follow_windows_version_and_distinguish_sample_sharing_from_local_inking() {
+    let mut sys = machine("Professional");
+    sys.managed = true;
+    let offers = &CONTROLS[id("TailoredExperiencesWithDiagnosticDataEnabled")].settings;
+    assert_eq!(offers.destination(Some(&sys)).0, Page::General);
+    sys.build = 19045;
+    assert_eq!(offers.destination(Some(&sys)).0, Page::Feedback);
+    let account = |path: &str| {
+        CONTROLS
+            .iter()
+            .find(|c| c.path.ends_with(path))
+            .unwrap()
+            .settings
+            .destination(Some(&sys))
+            .0
+    };
+    assert_eq!(account("AdvertisingInfo"), Page::General);
+    assert_eq!(account("TIPC"), Page::Feedback);
+    assert_eq!(
+        CONTROLS[id("LimitDumpCollection")]
+            .settings
+            .destination(None)
+            .0,
+        Page::Feedback
+    );
 }
 
 #[test]

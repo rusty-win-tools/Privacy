@@ -2,23 +2,50 @@
 
 # Rusty Privacy
 
-Review optional Windows telemetry and change individual settings on a
-personal Windows 10 or 11 PC. Opening Privacy does not change any settings.
+Review optional Windows telemetry on a Windows 10 or 11 PC. The **Microsoft
+Store** version opens Windows Settings for changes. The **portable ZIP**
+also offers direct controls. Opening Privacy does not change any settings.
 The app does not block network endpoints, disable services, remove logs,
 change Defender or Windows Update, or configure other apps.
 
 [Windows releases](https://github.com/rusty-win-tools/Privacy/releases/latest)
 
-## Choose what to restrict
+## Review your settings
 
-Extract the ZIP and start `Privacy.exe` normally. **Diagnostics** shows the
-configured Windows policy limits, not measured uploads. **No policy** means
-Windows Settings decides, not that collection is off.
+**Diagnostics** shows the stored diagnostic level and configured policy
+limits, not measured uploads. **No policy** means Windows Settings decides,
+not that collection is off. **My account** shows individual preferences.
+Press **F5** to refresh after using another window. **Ctrl+F** searches
+the current list. **Ctrl+B** toggles the sidebar.
 
-- **Windows Settings** opens the actual control panels. On Home, open
-  **Diagnostics & feedback** and switch off **Send optional diagnostic data**.
-  Required Windows data still applies on Home and Pro. Windows offers a
-  separate control here for deleting previously collected diagnostic data.
+The **Windows Settings** guide opens the relevant pages. In **Diagnostics
+& feedback**, switch off **Send optional diagnostic data** to limit reporting.
+Required Windows data still applies on Home and Pro. Windows offers a
+separate control here for deleting previously collected diagnostic data.
+
+### Microsoft Store (MSIX)
+
+Open the Windows Settings page beside a setting, or choose **Add to review**
+to make a checklist across both sections. **Review** shows the latest readings
+and shortcuts for those items. Adding, removing or clearing items does not
+change Windows. The list disappears when you close Privacy.
+
+Make changes yourself in Windows Settings. For example, check **Diagnostics
+& feedback** for sharing inking and typing samples, and **General** or
+**Recommendations & offers** for the advertising ID. Some device policies,
+such as limits on crash dumps, have no separate switch. The shortcut opens
+the related page, not a policy editor. Ask your organization about locked or
+missing options on a managed PC.
+
+The packaged app does not edit the registry, access portable restore records
+or request administrator privileges. Both versions use the same executable.
+Only when Windows confirms the process has **no package identity** are
+portable controls available. If the check fails, Privacy stays read-only.
+
+### Portable ZIP
+
+Extract the ZIP and start `Privacy.exe` normally.
+
 - **My account** lets you turn off personalized offers (tailored experiences),
   the advertising ID and samples for improving inking and typing. The first
   two affect personalization, not the diagnostic collection level.
@@ -29,8 +56,6 @@ Windows Settings decides, not that collection is off.
 - Select a choice again to deselect it. **Review** shows the original and
   proposed values and their scope. Remove unwanted entries, then choose
   **Continue** and **Apply changes**. Windows may need a sign-out or restart.
-  Press **F5** to refresh after using another window. **Ctrl+F** searches
-  the current list. **Ctrl+B** toggles the sidebar.
 
 | Device control | Effect |
 | --- | --- |
@@ -41,7 +66,7 @@ Windows Settings decides, not that collection is off.
 | Inking and typing samples | Prevent sharing samples for language recognition across accounts. |
 | Feedback requests | Stop feedback prompts, not diagnostic collection. |
 
-## Restore a change
+### Restore a portable change
 
 In the same section and account, select **My changes**, choose **Restore**
 beside the setting and confirm the review. This restores the prior DWORD
@@ -67,8 +92,10 @@ analytics or history of your activity is needed.
 
 ## Support and build
 
-Windows 10 version 1803 or later is required. Direct device policy changes
-are for supported Pro, Enterprise and Education desktop editions. See
+The portable version requires Windows 10 version 1803 or later. The Store
+package requires Windows 10 version 1809 (build 17763) or later. Both support
+Windows 11. Direct device policy changes are only available in the portable
+version on supported Pro, Enterprise and Education desktop editions. See
 [Windows diagnostic data levels](https://learn.microsoft.com/en-us/windows/privacy/configure-windows-diagnostic-data-in-your-organization)
 and [Microsoft's inking and typing policy](https://learn.microsoft.com/en-us/windows/client-management/mdm/policy-csp-textinput#allowlinguisticdatacollection).
 

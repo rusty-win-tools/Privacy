@@ -45,6 +45,7 @@ pub fn save(path: &Path, bytes: impl AsRef<[u8]>) -> io::Result<()> {
 
 pub fn run<A: eframe::App + 'static>(
     name: &'static str,
+    device_only: bool,
     init: impl FnOnce(&eframe::CreationContext<'_>, Shell) -> A + 'static,
 ) {
     let Some(root) = std::env::var_os("LOCALAPPDATA") else {
@@ -55,10 +56,7 @@ pub fn run<A: eframe::App + 'static>(
         return native::message(name, &e.to_string());
     }
     let _lock = {
-        let lock_name = if std::env::args_os()
-            .nth(1)
-            .is_some_and(|arg| arg == "--device-review")
-        {
+        let lock_name = if device_only {
             "device.lock"
         } else {
             "session.lock"

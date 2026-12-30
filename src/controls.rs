@@ -18,9 +18,54 @@ impl Scope {
 pub const DATA: &str = r"Software\Policies\Microsoft\Windows\DataCollection";
 const INPUT: &str = r"Software\Microsoft\Windows\CurrentVersion\Policies\TextInput";
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Page {
+    Feedback,
+    General,
+    Inking,
+    Speech,
+    Activity,
+}
+
+impl Page {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Feedback => "Diagnostics & feedback",
+            Self::General => "General privacy",
+            Self::Inking => "Inking & typing personalization",
+            Self::Speech => "Speech",
+            Self::Activity => "Activity history",
+        }
+    }
+}
+
+pub enum Settings {
+    Feedback(&'static str),
+    General(&'static str),
+    Offers,
+}
+
+impl Settings {
+    pub fn destination(&self, system: Option<&System>) -> (Page, &'static str) {
+        match self {
+            Self::Feedback(hint) => (Page::Feedback, hint),
+            Self::General(hint) => (Page::General, hint),
+            Self::Offers if system.is_some_and(|s| s.build >= 26100) => (
+                Page::General,
+                "Look for Personalized offers under Recommendations & offers. On some builds, look for Tailored experiences in Diagnostics & feedback. This affects tips, not collection.",
+            ),
+            Self::Offers => (
+                Page::Feedback,
+                "Look for Tailored experiences. On newer builds, check Personalized offers under Recommendations & offers. This affects tips, not collection.",
+            ),
+        }
+    }
+}
+
 pub struct Control {
     pub title: &'static str,
     pub detail: &'static str,
+    pub settings: Settings,
     pub action: &'static str,
     pub scope: Scope,
     pub path: &'static str,
@@ -35,6 +80,9 @@ pub static CONTROLS: &[Control] = &[
     Control {
         title: "Optional diagnostic data",
         detail: "Limit Windows to required diagnostics. Excludes optional app usage, browsing and enhanced error details. Does not control Edge or other apps' own data.",
+        settings: Settings::Feedback(
+            "Turn off Send optional diagnostic data in Windows Settings to limit usage and error details. Required data still applies on Home and Pro.",
+        ),
         action: "Required only",
         scope: Scope::Device,
         path: DATA,
@@ -46,6 +94,9 @@ pub static CONTROLS: &[Control] = &[
     Control {
         title: "Additional diagnostic logs",
         detail: "Prevent Windows from sending additional troubleshooting logs, even when optional diagnostics are enabled. Local logs are not deleted.",
+        settings: Settings::Feedback(
+            "There is no separate switch for this Windows 11 log upload policy. Review Send optional diagnostic data instead. Local logs are not deleted.",
+        ),
         action: "Block upload",
         scope: Scope::Device,
         path: DATA,
@@ -57,6 +108,9 @@ pub static CONTROLS: &[Control] = &[
     Control {
         title: "Full crash dumps",
         detail: "Restrict crash reports to kernel mini dumps and user-mode triage dumps. This limits memory content but does not stop all error reports.",
+        settings: Settings::Feedback(
+            "Crash dumps can include memory contents. There is no separate switch for this Windows 11 dump policy. Check Send optional diagnostic data for related reporting.",
+        ),
         action: "Limit dumps",
         scope: Scope::Device,
         path: DATA,
@@ -68,6 +122,9 @@ pub static CONTROLS: &[Control] = &[
     Control {
         title: "Device name in diagnostics",
         detail: "Exclude this computer's name from Windows diagnostic data. Windows normally excludes it already. Other device identifiers may still be sent.",
+        settings: Settings::Feedback(
+            "Windows normally excludes the PC name. There is no separate switch for this policy. Review the diagnostic data level; other identifiers may still be sent.",
+        ),
         action: "Exclude name",
         scope: Scope::Device,
         path: DATA,
@@ -79,6 +136,9 @@ pub static CONTROLS: &[Control] = &[
     Control {
         title: "Inking and typing samples",
         detail: "Prevent sending writing and typing samples to improve Microsoft's language recognition. Does not turn off your keyboard or pen.",
+        settings: Settings::Feedback(
+            "There is no all-accounts switch for this policy. Check Improve inking & typing for your account. Sharing samples is separate from your local dictionary.",
+        ),
         action: "Stop sharing",
         scope: Scope::Device,
         path: INPUT,
@@ -90,6 +150,9 @@ pub static CONTROLS: &[Control] = &[
     Control {
         title: "Feedback requests",
         detail: "Stop Windows asking for feedback. This only affects prompts, not data collection or reports you choose to send.",
+        settings: Settings::Feedback(
+            "Under Feedback frequency, choose Never if available to stop prompts. This does not turn off diagnostic reporting or set a device policy.",
+        ),
         action: "Stop prompts",
         scope: Scope::Device,
         path: DATA,
@@ -101,6 +164,7 @@ pub static CONTROLS: &[Control] = &[
     Control {
         title: "Personalized offers",
         detail: "Turn off the account preference to use diagnostic data for tips and recommendations. Also called Tailored experiences. Collection itself is separate.",
+        settings: Settings::Offers,
         action: "Turn off",
         scope: Scope::User,
         path: r"Software\Microsoft\Windows\CurrentVersion\Privacy",
@@ -115,6 +179,9 @@ pub static CONTROLS: &[Control] = &[
     Control {
         title: "Advertising ID",
         detail: "Turn off the Windows advertising ID for apps in this account. Ads may still appear. Turning it on again may generate a new ID.",
+        settings: Settings::General(
+            "Look for the advertising ID switch under General or Recommendations & offers. Ads may still appear. Turning it back on may generate a new ID.",
+        ),
         action: "Turn off",
         scope: Scope::User,
         path: r"Software\Microsoft\Windows\CurrentVersion\AdvertisingInfo",
@@ -129,6 +196,9 @@ pub static CONTROLS: &[Control] = &[
     Control {
         title: "Improve inking and typing",
         detail: "Opt this account out of sending samples to improve language recognition. Only relevant if optional diagnostics are enabled.",
+        settings: Settings::Feedback(
+            "Check Improve inking & typing to control sharing samples for language recognition. This option depends on optional diagnostics, not keyboard or pen access.",
+        ),
         action: "Turn off",
         scope: Scope::User,
         path: r"Software\Microsoft\Input\TIPC",
