@@ -125,6 +125,16 @@ preferences and HKLM for device policies. Appearance and session locks live
 under `%LOCALAPPDATA%\Privacy`. No account, background service, network request,
 analytics or history of your activity is needed.
 
+## Worksets and offline guide
+
+Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
+saved worksets and the built-in guide. Press Enter to open the first matching page.
+Choose **Build**, add pages in the order you use them, rearrange the steps and
+save a named workset. Reopen it under **Saved** and choose a step to go there.
+Press **Ctrl+Alt+J** again to pick up at the next step. A step changes the view;
+it never automatically runs a command. Up to 24 worksets are stored locally in
+`worksets.txt` alongside appearance settings.
+
 ## Support and build
 
 The portable version requires Windows 10 version 1803 or later. The Store
