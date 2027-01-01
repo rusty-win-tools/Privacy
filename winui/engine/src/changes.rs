@@ -47,7 +47,7 @@ impl Values for WindowsValues<'_> {
             control.receipt_name(),
             edit.after.receipt,
         )
-        .context("Could not update the preview's restore record.")
+        .context("Could not update the Privacy restore record.")
     }
 }
 
